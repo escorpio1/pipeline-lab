@@ -22,7 +22,7 @@
 | 4 | Упавший прогон с отчётом Trivy на `python:3.8-slim` | `l1-step4-red.jpg` |
 | 4 | Зелёный прогон после перехода на `python:3.12-slim` | `l1-step4-green.jpg` |
 | 5 | Пакет в GHCR с двумя тегами | `l1-step5-ghcr.jpg` |
-| 7 | `curl localhost:8080` и `docker compose ps` | `l1-step7-deploy.jpg` |
+| 7 | `curl localhost:8080` и `docker compose ps` | `l1-step7-deploy.png` |
 
 **Зачем запускать локально то, что сделает CI?** Цикл обратной связи
 на своей машине занимает секунды, а пуш и ожидание раннера — минуты.
@@ -226,7 +226,7 @@ jf rt s "docker-release-local/"
 все теги). `--copy` — копировать, а не перемещать, чтобы образ остался
 и в staging (история и возможность повторной проверки).
 
-Вывод команды и список файлов: `t6-promote.jpg`.
+Вывод команды и список файлов: `t6-promote.png`.
 
 `docker-compose.deploy.yml`:
 
@@ -278,10 +278,10 @@ curl localhost:8080     # {"service":"demo-app","version":"1.0.0"}
 
 Чек-лист (скриншот на каждый пункт):
 
-- [ ] нет лишних workflow, `broken.yml` удалён — `t8-1-workflows.jpg`
-- [ ] `.trivyignore` с осмысленным комментарием — `t8-2-trivyignore.jpg`
+- [ ] нет лишних workflow, `broken.yml` удалён — `t8-1-workflows.png`
+- [ ] `.trivyignore` с осмысленным комментарием — `t8-2-trivyignore.png`
 - [ ] пайплайн зелёный по тегу `v1.0.0` и по ветке main — `t8-3-green.jpg`
-- [ ] deploy-файл смотрит в `docker-release-local` — `t8-4-deploy.jpg`
+- [ ] deploy-файл смотрит в `docker-release-local` — `t8-4-deploy.png`
 - [ ] откат к `1.0.0` меньше минуты — `t8-5-rollback.jpg`
 
 ```
@@ -293,3 +293,19 @@ $ docker compose -f docker-compose.deploy.yml ps
 NAME       IMAGE                                                  STATUS
 demo-app   localhost:8081/docker-release-local/pipeline-lab:1.0.0  Up
 ```
+
+---
+
+## Проблемы стенда и как решены
+
+1. **Свежий JCR (`artifactory-jcr:latest`) не стартовал**: роутер ждал сервис
+   `jfbus` (`Missing required services: [jfbus]`), UI отвечал 503. В новых
+   версиях JFrog JFBus включён по умолчанию, а в одиночном docker-контейнере
+   он не запускается. Решение: `docker-compose.override.yml` с
+   `JF_JFBUS_ENABLED=false` — после перезапуска статус `healthy`, UI 200.
+2. **Mac на Apple Silicon (arm64)**: `docker pull` отвечал
+   `no matching manifest for linux/arm64/v8` — CI собирает образ только под
+   `linux/amd64`. Решение: `--platform linux/amd64` при pull и
+   `platform: linux/amd64` в compose-файлах (Docker Desktop запускает образ
+   в эмуляции). Альтернатива на будущее — мультиплатформенная сборка
+   (`platforms: linux/amd64,linux/arm64` в build-push-action).
