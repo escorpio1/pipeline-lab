@@ -17,7 +17,7 @@
 
 Первый зелёный прогон (lint и тесты, `3 passed`):
 
-![](docs/screenshots/l1-step2-green.jpg)
+![](docs/screenshots/l1-step2-green.png)
 
 Trivy на старом `python:3.8-slim` уронил пайплайн. На втором скрине видно, что находки сидят в пакетах из `python3.8/site-packages`:
 
