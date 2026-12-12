@@ -1,0 +1,10 @@
+# Деплой: образ берётся только из release-репозитория Artifactory (task06/task08).
+# Версию переключаем переменной APP_TAG — так же делается откат (task07):
+#   APP_TAG=1.0.0 docker compose -f docker-compose.deploy.yml up -d
+services:
+  app:
+    image: localhost:8081/docker-release-local/pipeline-lab:${APP_TAG:-1.0.0}
+    container_name: demo-app
+    ports:
+      - "8080:8000"
+    restart: unless-stopped
