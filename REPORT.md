@@ -1,35 +1,46 @@
-# Отчёт: сквозной пайплайн — от коммита до деплоя
+# Отчёт по лабораторной: сквозной пайплайн
+
+Краснослободцев Егор
 
 Репозиторий: https://github.com/escorpio1/pipeline-lab
 Образ: `ghcr.io/escorpio1/pipeline-lab`
 
-Итоговые файлы:
-- `.github/workflows/ci.yml` — lint → test → build → Trivy → push в GHCR → smoke;
-- `app/Dockerfile` — `python:3.12-slim` и обновление пакетов;
-- `.trivyignore` — политика подавления находок;
-- `docker-compose.deploy.yml` — деплой из `docker-release-local`.
+Что в итоге получилось. Пайплайн в `.github/workflows/ci.yml` делает lint, тесты, собирает образ, сканирует его Trivy, пушит в GHCR и потом запускает smoke-проверку. Базовый образ поменял на `python:3.12-slim`. Деплой идёт через `docker-compose.deploy.yml` из release-репозитория в Artifactory.
 
-Скриншоты лежат в `docs/screenshots/` (имена файлов указаны ниже).
-
----
+Все скрины лежат в `docs/screenshots/`.
 
 ## Занятие 1
 
-| Шаг | Что | Скриншот |
-|---|---|---|
-| 0 | Репозиторий после первого пуша | `l1-step0-repo.png` |
-| 2 | Зелёный прогон lint + test (`3 passed`) | `l1-step2-green.jpg` |
-| 4 | Упавший прогон с отчётом Trivy на `python:3.8-slim` | `l1-step4-red.jpg` |
-| 4 | Зелёный прогон после перехода на `python:3.12-slim` | `l1-step4-green.jpg` |
-| 5 | Пакет в GHCR с двумя тегами | `l1-step5-ghcr.jpg` |
-| 7 | `curl localhost:8080` и `docker compose ps` | `l1-step7-deploy.png` |
+Создал репозиторий и залил код:
 
-**Заметка: Зачем запускать локально то, что сделает CI?** Цикл обратной связи
-на своей машине занимает секунды, а пуш и ожидание раннера — минуты.
+![](docs/screenshots/l1-step0-repo.png)
 
----
+Первый зелёный прогон (lint и тесты, `3 passed`):
+
+![](docs/screenshots/l1-step2-green.jpg)
+
+Trivy на старом `python:3.8-slim` уронил пайплайн. На втором скрине видно, что находки сидят в пакетах из `python3.8/site-packages`:
+
+![](docs/screenshots/l1-step4-red.jpg)
+![](docs/screenshots/l1-step4-red-2.png)
+
+Поменял базовый образ на `python:3.12-slim`, пайплайн снова зелёный:
+
+![](docs/screenshots/l1-step4-green.jpg)
+
+Пакет в GHCR, сделал его публичным:
+
+![](docs/screenshots/l1-step5-ghcr.jpg)
+
+Скачал образ через Artifactory и задеплоил:
+
+![](docs/screenshots/l1-step7-deploy.png)
+
+Зачем гонять всё локально, если есть CI. Локально проверка занимает пару секунд, а пуш и ожидание раннера несколько минут. И если команда не работает у меня руками, в CI её отлаживать будет ещё больнее. Пайплайн должен просто автоматизировать то, что я уже умею делать сам.
 
 ## Задание 1. Кэш
+
+Для pip включил встроенный кэш в `setup-python`, для Docker перешёл на buildx и кэш GitHub Actions:
 
 ```yaml
       - uses: actions/setup-python@v5
@@ -50,22 +61,18 @@
           cache-to: type=gha,mode=max
 ```
 
-**Пуш через action (`push: true`).** Ручной
-`docker push` с токеном Actions отвечает `denied`, а action пушит
-надёжно и сразу все теги из metadata-action - Поэтому его и юзаем. Порядок такой: сборка
-с `load: true` -> скан Trivy -> второй вызов build-push-action с
-`push: true`. Второй вызов берёт все слои из кэша, поэтому пересборки
-нет, и соответсвенно образ с уязвимостями никогда не попадает в реестр.
+Пуш оставил в action (`push: true`), руками `docker push` не делаю. С токеном Actions ручной пуш отвечает `denied`, а action нормально пушит сразу все теги. Сначала собираю образ с `load: true`, потом его сканирует Trivy, и только если скан прошёл, тот же action пушит с `push: true`. Второй раз он ничего не пересобирает, всё берёт из кэша. Так в реестр не попадает образ, который не прошёл скан.
 
-Время джобы `docker`: до — сборка образа 20 с (без кэша), после — 9 с (слои из кэша) (`t1-before.jpg`, `t1-after.jpg`).
+Сборка образа без кэша заняла 20 секунд, с кэшем 9:
 
-**Почему второй прогон быстрее:** зависимости pip и неизменившиеся слои
-образа восстанавливаются из кэша GitHub Actions, то есть они не скачиваются
-и не собираются заново.
+![](docs/screenshots/t1-before.jpg)
+![](docs/screenshots/t1-after.jpg)
 
----
+Второй прогон быстрее, потому что pip-пакеты и слои образа, которые не поменялись, берутся из кэша GitHub, а не качаются и не собираются заново.
 
 ## Задание 2. Версия из git-тега
+
+Добавил запуск по тегам `v*` и `docker/metadata-action`:
 
 ```yaml
 on:
@@ -84,20 +91,16 @@ on:
             type=raw,value=latest,enable={{is_default_branch}}
 ```
 
-`APP_VERSION`: на теге `v0.1.0` передаётся `0.1.0` (`${GITHUB_REF_NAME#v}`
-из `github.ref_name`), на ветке — хэш коммита.
-`type=sha,format=long` даёт тег `sha-<полный хэш>`, по нему smoke-джоба
-находит только что собранный образ.
+В `APP_VERSION` на теге уходит версия без буквы v (из `v1.0.0` получается `1.0.0`), а на обычном коммите хэш. Тег `sha-<хэш>` сделал с полным хэшем, по нему smoke-джоба точно находит образ, который только что собрался.
 
-Проверка: `git tag v0.1.0 && git push origin v0.1.0` -> в GHCR теги
-`0.1.0`, `latest`, `sha-…` (`t2-ghcr-tags.jpg`).
+Выпустил `v1.0.0`, в GHCR появились теги `1.0.0`, `latest` и `sha-...`:
+
+![](docs/screenshots/t2-ghcr-tags.jpg)
 
 ```
 $ curl localhost:8080
-{"service":"demo-app","version":"0.1.0"}
+{"service":"demo-app","version":"1.0.0"}
 ```
-
----
 
 ## Задание 3. HIGH и .trivyignore
 
@@ -112,61 +115,49 @@ $ curl localhost:8080
           exit-code: "1"
 ```
 
-**Что общего у большинства находок?** У них статус `affected` /
-`will_not_fix`: исправления в Debian пока нет (ну или его не будет вообще).
-Мы можем только ждать обновления дистрибутива, поэтому «починить всё
-сейчас» пока не предоставляется возможности так скажем. Блокировать на них релиз бессмысленно, потому что пайплайн
-будет красным всегда, и команда перестанет обращать внимание на сканер.
+Что общего у большинства находок. У них нет исправления, статус `affected` или `will_not_fix`. То есть Debian ещё не выпустил фикс или вообще не собирается. Сделать с этим я ничего не могу, только ждать. Если валить на них пайплайн, он будет красным всегда, и на сканер просто перестанут смотреть.
 
-**Оставшаяся находка после `ignore-unfixed`** (скриншот `t3-finding.jpg`):
+После `ignore-unfixed` осталась одна находка:
 
-| CVE | Пакет | Установлено | Фикс |
+| CVE | Пакет | Версия в образе | Исправлено в |
 |---|---|---|---|
 | CVE-2025-47273 (HIGH) | setuptools | 70.3.0 | 78.1.1 |
 
-**Как поступил: подавил с обоснованием.** Сначала попробовал починить:
-добавил в Dockerfile `pip install --upgrade pip setuptools wheel`, но Trivy
-всё равно находит в образе setuptools 70.3.0 (эта копия приходит вместе
-с базовым образом, и обновление её не заменяет). Поэтому был выбран второй
-путь — `.trivyignore`:
+![](docs/screenshots/t3-finding.jpg)
 
-- уязвимость — path traversal в `PackageIndex` setuptools, то есть
-  при скачивании пакетов во время установки;
-- в рантайме приложение (Flask) setuptools не вызывает и ничего не скачивает,
-  поэтому эксплуатировать уязвимость в работающем контейнере нечем;
-- пересматриваем при обновлении базового образа `python:3.12-slim`
-  (как только он придёт с setuptools ≥ 78.1.1, строку удаляем),
-  но не позже 01.03.2027.
+Сначала пробовал починить: добавил в Dockerfile `pip install --upgrade pip setuptools wheel`. Не помогло, Trivy всё равно видит setuptools 70.3.0, эта копия приходит вместе с базовым образом. Поэтому подавил через `.trivyignore`. Почему считаю это нормальным:
 
-Плюсы починки (путь 1): уязвимость реально закрыта. Минусы: сборка
-менее воспроизводима, образ растёт, и, как видно, не всякую копию пакета
-так можно заменить. Плюсы подавления (путь 2): пайплайн зелёный и решение
-задокументировано. Минус: нужно не забыть пересмотреть.
+- уязвимость в `PackageIndex`, это path traversal при скачивании пакетов во время установки;
+- работающее приложение (Flask) setuptools не вызывает и ничего не скачивает, так что в контейнере её не через что эксплуатировать;
+- строку уберу, когда обновится `python:3.12-slim` и в нём будет setuptools 78.1.1 или новее. Крайний срок пересмотра 01.03.2027.
+
+Если сравнивать два пути. Починка лучше тем, что дыра реально закрыта, но сборка становится менее предсказуемой, а образ растёт, и, как оказалось, не всё так обновляется. Подавление даёт зелёный пайплайн и записанное решение, но про него надо не забыть.
 
 `.trivyignore`:
 
 ```
-CVE-2025-47273 # setuptools 70.3.0 -> фикс 78.1.1; path traversal в PackageIndex при скачивании пакетов; в рантайме Flask-приложения setuptools не используется; пересмотреть при обновлении python:3.12-slim, не позже 01.03.2027
+CVE-2025-47273 # setuptools 70.3.0, фикс в 78.1.1; path traversal в PackageIndex при скачивании пакетов; в рантайме Flask-приложения setuptools не используется; пересмотреть при обновлении python:3.12-slim, не позже 01.03.2027
 ```
-
----
 
 ## Задание 4. Сломанный пайплайн
 
-1. **Невалидный YAML:** у шага `- run: ruff check app` лишний отступ,
-   он оказался вложен в предыдущий шаг, и GitHub не смог разобрать
-   workflow (джобы не появились). Исправил: выровнял отступ с соседними шагами.
-2. **Имя образа с заглавными буквами:** `IMAGE: ghcr.io/.../DEMO-APP`
-   → docker: `repository name must be lowercase`. Исправил на строчное
-   `pipeline-lab` (владельца тоже приводим к нижнему регистру).
-3. **Нет логина перед пушем:** шаг Push падал с `denied`/`unauthorized`.
-   Исправил: добавил `docker/login-action@v3` в `ghcr.io` с `GITHUB_TOKEN`
-   перед `build-push-action`.
+Ошибки нашёл по очереди, по логам:
 
-Итоговый зелёный прогон: `t4-green.jpg`. После этого `broken.yml` удалён
-из репозитория.
+1. Лишний отступ у шага `- run: ruff check app`. Он оказался вложен в предыдущий шаг, YAML стал невалидным, и GitHub даже не запустил джобы. Выровнял отступ.
+2. В имени образа были заглавные буквы (`DEMO-APP`), docker ругался `repository name must be lowercase`. Поменял на `ghcr.io/escorpio1/pipeline-lab`.
+3. Перед пушем не было логина в GHCR, пуш падал с `denied`. Добавил `docker/login-action@v3` с `GITHUB_TOKEN` перед шагом пуша.
 
----
+Ошибки по порядку:
+
+![](docs/screenshots/t4-err1.jpg)
+![](docs/screenshots/t4-err2.jpg)
+![](docs/screenshots/t4-err3.jpg)
+
+После третьего исправления всё зелёное:
+
+![](docs/screenshots/t4-green.jpg)
+
+Потом удалил `broken.yml`, чтобы он не дублировал основной пайплайн.
 
 ## Задание 5. Smoke-тест
 
@@ -197,19 +188,21 @@ CVE-2025-47273 # setuptools 70.3.0 -> фикс 78.1.1; path traversal в Package
           curl -fsS http://localhost:8000/ | grep -q "\"version\":\"${EXPECTED_VERSION}\""
 ```
 
-Проверка честности: в `/health` временно вернул `jsonify(status="fail"), 500`,
-джоба `smoke` упала (`curl -f` возвращает ошибку на 5xx) — `t5-red.jpg`.
-Вернул как было — `t5-green.jpg`.
-(Проверка падает и раньше, на `pytest`. Для чистоты эксперимента тест
-`test_health_is_ok` можно временно пропустить, потому что иначе до smoke вообще дело не дойдёт.)
+Чтобы проверить, что тест честный, сломал `/health`: он стал отдавать 500. Тест `test_health_is_ok` на это время пропустил, иначе прогон упал бы ещё на pytest и до smoke бы не дошёл. Джоба smoke упала:
 
----
+![](docs/screenshots/t5-red.jpg)
 
-## Задание 6. Promotion staging → release
+Откатил изменение через `git revert`, всё снова зелёное:
+
+![](docs/screenshots/t5-green.jpg)
+
+## Задание 6. Promotion staging и release
+
+Создал в Artifactory два локальных docker-репозитория, `docker-staging-local` и `docker-release-local`. Положил образ в staging и скопировал в release:
 
 ```bash
 docker login localhost:8081
-docker pull localhost:8081/docker/escorpio1/pipeline-lab:1.0.0
+docker pull --platform linux/amd64 localhost:8081/docker/escorpio1/pipeline-lab:1.0.0
 docker tag  localhost:8081/docker/escorpio1/pipeline-lab:1.0.0 \
             localhost:8081/docker-staging-local/pipeline-lab:1.0.0
 docker push localhost:8081/docker-staging-local/pipeline-lab:1.0.0
@@ -219,91 +212,74 @@ jf rt docker-promote pipeline-lab docker-staging-local docker-release-local \
 jf rt s "docker-release-local/"
 ```
 
-Аргументы `docker-promote`: имя образа, исходный репозиторий, целевой
-репозиторий. `--source-tag` — какой тег продвигаем (без него продвигаются
-все теги). `--copy` — копировать, чтобы образ остался
-и в staging (историчность и возможность повторной проверки).
+![](docs/screenshots/t6-promote.png)
 
-Вывод команды и список файлов: `t6-promote.png`.
+У `docker-promote` три аргумента: имя образа, откуда и куда. `--source-tag` говорит, какой тег переносить, без него уедут все. `--copy` нужен, чтобы образ скопировался, а не переместился, и остался в staging.
 
-`docker-compose.deploy.yml`:
+Деплой теперь берёт образ из release:
 
 ```yaml
 services:
   app:
     image: localhost:8081/docker-release-local/pipeline-lab:${APP_TAG:-1.0.0}
+    platform: linux/amd64
     container_name: demo-app
     ports:
       - "8080:8000"
     restart: unless-stopped
 ```
 
-**Вопрос: Чем promotion лучше прямого push в release?** В release попадает ровно
-тот же образ (тот же digest), который прошёл проверки в staging, без
-пересборки и повторной загрузки. Права на запись в release можно дать
-только процессу promotion. В Artifactory остаётся след, что и когда
-продвинули. Прямой push позволяет положить в release что угодно,
-в том числе непроверенную сборку.
-
----
+Чем promotion лучше, чем сразу пушить в release. В release попадает тот же самый образ (тот же digest), который проверили в staging, его никто не пересобирает. Писать в release можно разрешить только promotion, тогда туда случайно не попадёт непроверенная сборка. И в Artifactory видно, что и когда перенесли.
 
 ## Задание 7. Откат
 
-```bash
-# выпуск новой версии
-APP_TAG=1.0.1 docker compose -f docker-compose.deploy.yml up -d
-curl localhost:8080     # {"service":"demo-app","version":"1.0.1"}
+Добавил в ответ `/` поле `release`, выпустил `v1.0.1`, провёл через staging в release и задеплоил. Потом сделал вид, что версия сломана, и откатился на 1.0.0:
 
-# инцидент -> откат без сборки
-APP_TAG=1.0.0 docker compose -f docker-compose.deploy.yml up -d
-curl localhost:8080     # {"service":"demo-app","version":"1.0.0"}
+```bash
+# новая версия
+APP_TAG=1.0.1 docker compose -f docker-compose.deploy.yml up -d
+curl localhost:8080   # версия 1.0.1, есть поле release
+
+# откат, ничего не пересобираю
+time APP_TAG=1.0.0 docker compose -f docker-compose.deploy.yml up -d
+curl localhost:8080   # снова 1.0.0
 ```
 
-1. **Время:** выпуск занял несколько минут (пайплайн + promotion), а откат —
-   секунды: образ уже лежит в реестре (и в локальном кэше
-   Docker).
-2. **Если собирать на сервере при деплое:** откат означал бы пересборку
-   старого коммита. Это долго, и результат может отличаться: за это время
-   обновились базовый образ и пакеты, а сборка может просто упасть.
-   Под откатом не было бы проверенного артефакта.
-3. **Почему не `latest`:** это плавающий тег, он уже указывает на сломанную
-   версию, и «вернуться на latest» ничего не откатит. Хэш или сервер
-   неизменны и однозначно указывают на конкретную проверенную сборку.
+![](docs/screenshots/t8-5-rollback.jpg)
 
----
+1. Выпуск новой версии занял несколько минут (пайплайн плюс promotion), а откат пару секунд. Образ уже лежит в реестре и даже в локальном кэше docker, надо только пересоздать контейнер.
+2. Если бы образы собирались прямо на сервере при деплое, откат означал бы пересборку старого коммита. Это долго, и результат мог бы отличаться от того, что работало раньше: за это время обновились базовый образ и пакеты. Сборка вообще могла бы упасть.
+3. `latest` для отката не годится, он уже указывает на сломанную версию. Хэш или номер версии не меняются и всегда указывают на конкретную проверенную сборку.
 
 ## Задание 8. Полный цикл
 
-Чек-лист (скриншот на каждый пункт):
+- [x] лишних workflow нет, `broken.yml` удалён
 
-- [ ] нет лишних workflow, `broken.yml` удалён — `t8-1-workflows.png`
-- [ ] `.trivyignore` с осмысленным комментарием — `t8-2-trivyignore.png`
-- [ ] пайплайн зелёный по тегу `v1.0.0` и по ветке main — `t8-3-green.jpg`
-- [ ] deploy-файл смотрит в `docker-release-local` — `t8-4-deploy.png`
-- [ ] откат к `1.0.0` меньше минуты — `t8-5-rollback.jpg`
+![](docs/screenshots/t8-1-workflows.png)
+
+- [x] `.trivyignore` с объяснением
+
+![](docs/screenshots/t8-2-trivyignore.png)
+
+- [x] пайплайн зелёный и по тегу, и по ветке main
+
+![](docs/screenshots/t8-3-green.jpg)
+
+- [x] деплой идёт из `docker-release-local`
+
+![](docs/screenshots/t8-4-deploy.png)
+
+- [x] откат к 1.0.0 занимает меньше минуты (скрин выше, в задании 7)
 
 ```
 $ curl localhost:8080/health
 {"status":"ok"}
 $ curl localhost:8080
 {"service":"demo-app","version":"1.0.0"}
-$ docker compose -f docker-compose.deploy.yml ps
-NAME       IMAGE                                                  STATUS
-demo-app   localhost:8081/docker-release-local/pipeline-lab:1.0.0  Up
 ```
 
----
+## С чем пришлось повозиться
 
-## Проблемы стенда и как решены
+Свежий JCR (`artifactory-jcr:latest`) не запускался. Роутер всё время ждал сервис `jfbus` (`Missing required services: [jfbus]`), а UI отвечал 503. В новых версиях JFrog этот сервис включён по умолчанию, но в одном docker-контейнере он не стартует. Добавил `docker-compose.override.yml`, где выключил его через `JF_JFBUS_ENABLED=false`, и после перезапуска всё поднялось.
 
-1. **Свежий JCR (`artifactory-jcr:latest`) не стартовал**: роутер ждал сервис
-   `jfbus` (`Missing required services: [jfbus]`), UI отвечал 503. В новых
-   версиях JFrog JFBus включён по умолчанию, а в одиночном docker-контейнере
-   он не запускается. Решение: `docker-compose.override.yml` с
-   `JF_JFBUS_ENABLED=false` — после перезапуска статус `healthy`, UI 200.
-2. **Mac на Apple Silicon (arm64)**: `docker pull` отвечал
-   `no matching manifest for linux/arm64/v8` — CI собирает образ только под
-   `linux/amd64`. Решение: `--platform linux/amd64` при pull и
-   `platform: linux/amd64` в compose-файлах (Docker Desktop запускает образ
-   в эмуляции). Альтернатива на будущее — мультиплатформенная сборка
-   (`platforms: linux/amd64,linux/arm64` в build-push-action).
+У меня Mac на Apple Silicon, и `docker pull` сначала падал с `no matching manifest for linux/arm64/v8`. CI собирает образ только под `linux/amd64`. Решил так: при pull указываю `--platform linux/amd64`, а в compose-файлах `platform: linux/amd64`, Docker Desktop запускает такой образ в эмуляции. По-хорошему можно было бы собирать сразу под две платформы через `platforms: linux/amd64,linux/arm64` в build-push-action.
