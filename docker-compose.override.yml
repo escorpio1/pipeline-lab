@@ -1,0 +1,5 @@
+services:
+  artifactory:
+    environment:
+      JF_JFBUS_ENABLED: "false"
+      JF_SHARED_JFBUS_ENABLED: "false"
