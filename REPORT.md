@@ -1,7 +1,7 @@
 # Отчёт: сквозной пайплайн — от коммита до деплоя
 
-Репозиторий: https://github.com/<ЛОГИН>/pipeline-lab
-Образ: `ghcr.io/<логин>/pipeline-lab`
+Репозиторий: https://github.com/escorpio1/pipeline-lab
+Образ: `ghcr.io/escorpio1/pipeline-lab`
 
 Итоговые файлы:
 - `.github/workflows/ci.yml` — lint → test → build → Trivy → push в GHCR → smoke;
@@ -120,28 +120,35 @@ $ curl localhost:8080
 сейчас» невозможно. Блокировать на них релиз бессмысленно: пайплайн
 будет красным всегда, и команда перестанет обращать внимание на сканер.
 
-**Оставшиеся находки после `ignore-unfixed`:**
+**Оставшаяся находка после `ignore-unfixed`** (скриншот `t3-finding.png`):
 
 | CVE | Пакет | Установлено | Фикс |
 |---|---|---|---|
-| `<CVE>` | `<пакет>` | `<версия>` | `<версия>` |
+| CVE-2025-47273 (HIGH) | setuptools | 70.3.0 | 78.1.1 |
 
-**Как поступил: починил, а не подавил.** В Dockerfile добавлены
-`apt-get upgrade` (подтягивает исправленные ОС-пакеты, которые вышли
-после сборки базового образа) и `pip install --upgrade pip setuptools wheel`.
-Плюс такого пути в том, что уязвимость действительно закрыта. Минусы:
-сборка становится менее воспроизводимой (версии пакетов зависят
-от дня сборки), а слой образа растёт. Это компенсируется регулярной
-пересборкой и сканом.
-`.trivyignore` оставлен с политикой подавления: CVE вносится только
-с причиной и датой пересмотра.
+**Как поступил: подавил с обоснованием.** Сначала попробовал починить:
+добавил в Dockerfile `pip install --upgrade pip setuptools wheel`, но Trivy
+всё равно находит в образе setuptools 70.3.0 (эта копия приходит вместе
+с базовым образом, и обновление её не заменяет). Поэтому выбран второй
+путь — `.trivyignore`:
 
-```dockerfile
-FROM python:3.12-slim
-RUN apt-get update \
-    && apt-get upgrade -y --no-install-recommends \
-    && rm -rf /var/lib/apt/lists/* \
-    && pip install --no-cache-dir --upgrade pip setuptools wheel
+- уязвимость — path traversal в `PackageIndex` setuptools, то есть
+  при скачивании пакетов во время установки;
+- в рантайме приложение (Flask) setuptools не вызывает и ничего не скачивает,
+  поэтому эксплуатировать уязвимость в работающем контейнере нечем;
+- пересматриваем при обновлении базового образа `python:3.12-slim`
+  (как только он придёт с setuptools ≥ 78.1.1, строку удаляем),
+  но не позже 01.03.2027.
+
+Плюсы починки (путь 1): уязвимость реально закрыта. Минусы: сборка
+менее воспроизводима, образ растёт, и, как видно, не всякую копию пакета
+так можно заменить. Плюсы подавления (путь 2): пайплайн зелёный и решение
+задокументировано. Минус: нужно не забыть пересмотреть.
+
+`.trivyignore`:
+
+```
+CVE-2025-47273 # setuptools 70.3.0 -> фикс 78.1.1; path traversal в PackageIndex при скачивании пакетов; в рантайме Flask-приложения setuptools не используется; пересмотреть при обновлении python:3.12-slim, не позже 01.03.2027
 ```
 
 ---
@@ -204,8 +211,8 @@ RUN apt-get update \
 
 ```bash
 docker login localhost:8081
-docker pull localhost:8081/docker/<логин>/pipeline-lab:1.0.0
-docker tag  localhost:8081/docker/<логин>/pipeline-lab:1.0.0 \
+docker pull localhost:8081/docker/escorpio1/pipeline-lab:1.0.0
+docker tag  localhost:8081/docker/escorpio1/pipeline-lab:1.0.0 \
             localhost:8081/docker-staging-local/pipeline-lab:1.0.0
 docker push localhost:8081/docker-staging-local/pipeline-lab:1.0.0
 
