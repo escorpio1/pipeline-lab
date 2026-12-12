@@ -18,11 +18,11 @@
 | Шаг | Что | Скриншот |
 |---|---|---|
 | 0 | Репозиторий после первого пуша | `l1-step0-repo.png` |
-| 2 | Зелёный прогон lint + test (`3 passed`) | `l1-step2-green.png` |
-| 4 | Упавший прогон с отчётом Trivy на `python:3.8-slim` | `l1-step4-red.png` |
-| 4 | Зелёный прогон после перехода на `python:3.12-slim` | `l1-step4-green.png` |
-| 5 | Пакет в GHCR с двумя тегами | `l1-step5-ghcr.png` |
-| 7 | `curl localhost:8080` и `docker compose ps` | `l1-step7-deploy.png` |
+| 2 | Зелёный прогон lint + test (`3 passed`) | `l1-step2-green.jpg` |
+| 4 | Упавший прогон с отчётом Trivy на `python:3.8-slim` | `l1-step4-red.jpg` |
+| 4 | Зелёный прогон после перехода на `python:3.12-slim` | `l1-step4-green.jpg` |
+| 5 | Пакет в GHCR с двумя тегами | `l1-step5-ghcr.jpg` |
+| 7 | `curl localhost:8080` и `docker compose ps` | `l1-step7-deploy.jpg` |
 
 **Зачем запускать локально то, что сделает CI?** Цикл обратной связи
 на своей машине занимает секунды, а пуш и ожидание раннера — минуты.
@@ -59,7 +59,7 @@
 `push: true`. Второй вызов берёт все слои из кэша, поэтому пересборки
 нет, а образ с уязвимостями никогда не попадает в реестр.
 
-Время джобы `docker`: до — сборка образа 20 с (без кэша), после — 9 с (слои из кэша) (`t1-before.png`, `t1-after.png`).
+Время джобы `docker`: до — сборка образа 20 с (без кэша), после — 9 с (слои из кэша) (`t1-before.jpg`, `t1-after.jpg`).
 
 **Почему второй прогон быстрее:** зависимости pip и неизменившиеся слои
 образа восстанавливаются из кэша GitHub Actions, а не скачиваются
@@ -92,7 +92,7 @@ on:
 однозначно находит только что собранный образ.
 
 Проверка: `git tag v0.1.0 && git push origin v0.1.0` → в GHCR теги
-`0.1.0`, `latest`, `sha-…` (`t2-ghcr-tags.png`).
+`0.1.0`, `latest`, `sha-…` (`t2-ghcr-tags.jpg`).
 
 ```
 $ curl localhost:8080
@@ -120,7 +120,7 @@ $ curl localhost:8080
 сейчас» невозможно. Блокировать на них релиз бессмысленно: пайплайн
 будет красным всегда, и команда перестанет обращать внимание на сканер.
 
-**Оставшаяся находка после `ignore-unfixed`** (скриншот `t3-finding.png`):
+**Оставшаяся находка после `ignore-unfixed`** (скриншот `t3-finding.jpg`):
 
 | CVE | Пакет | Установлено | Фикс |
 |---|---|---|---|
@@ -165,7 +165,7 @@ CVE-2025-47273 # setuptools 70.3.0 -> фикс 78.1.1; path traversal в Package
    Исправил: добавил `docker/login-action@v3` в `ghcr.io` с `GITHUB_TOKEN`
    перед `build-push-action`.
 
-Итоговый зелёный прогон: `t4-green.png`. После этого `broken.yml` удалён
+Итоговый зелёный прогон: `t4-green.jpg`. После этого `broken.yml` удалён
 из репозитория.
 
 ---
@@ -200,8 +200,8 @@ CVE-2025-47273 # setuptools 70.3.0 -> фикс 78.1.1; path traversal в Package
 ```
 
 Проверка честности: в `/health` временно вернул `jsonify(status="fail"), 500`,
-джоба `smoke` упала (`curl -f` возвращает ошибку на 5xx) — `t5-red.png`.
-Вернул как было — `t5-green.png`.
+джоба `smoke` упала (`curl -f` возвращает ошибку на 5xx) — `t5-red.jpg`.
+Вернул как было — `t5-green.jpg`.
 (Проверка падает и раньше, на `pytest`. Для чистоты эксперимента тест
 `test_health_is_ok` можно временно пропустить, иначе до smoke дело не дойдёт.)
 
@@ -226,7 +226,7 @@ jf rt s "docker-release-local/"
 все теги). `--copy` — копировать, а не перемещать, чтобы образ остался
 и в staging (история и возможность повторной проверки).
 
-Вывод команды и список файлов: `t6-promote.png`.
+Вывод команды и список файлов: `t6-promote.jpg`.
 
 `docker-compose.deploy.yml`:
 
@@ -278,11 +278,11 @@ curl localhost:8080     # {"service":"demo-app","version":"1.0.0"}
 
 Чек-лист (скриншот на каждый пункт):
 
-- [ ] нет лишних workflow, `broken.yml` удалён — `t8-1-workflows.png`
-- [ ] `.trivyignore` с осмысленным комментарием — `t8-2-trivyignore.png`
-- [ ] пайплайн зелёный по тегу `v1.0.0` и по ветке main — `t8-3-green.png`
-- [ ] deploy-файл смотрит в `docker-release-local` — `t8-4-deploy.png`
-- [ ] откат к `1.0.0` меньше минуты — `t8-5-rollback.png`
+- [ ] нет лишних workflow, `broken.yml` удалён — `t8-1-workflows.jpg`
+- [ ] `.trivyignore` с осмысленным комментарием — `t8-2-trivyignore.jpg`
+- [ ] пайплайн зелёный по тегу `v1.0.0` и по ветке main — `t8-3-green.jpg`
+- [ ] deploy-файл смотрит в `docker-release-local` — `t8-4-deploy.jpg`
+- [ ] откат к `1.0.0` меньше минуты — `t8-5-rollback.jpg`
 
 ```
 $ curl localhost:8080/health
