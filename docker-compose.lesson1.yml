@@ -1,0 +1,7 @@
+services:
+  app:
+    image: localhost:8081/docker/escorpio1/pipeline-lab:latest
+    platform: linux/amd64
+    container_name: demo-app
+    ports:
+      - "8080:8000"
