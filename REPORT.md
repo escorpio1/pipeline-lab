@@ -281,6 +281,7 @@ $ curl localhost:8080
 ## С чем пришлось повозиться
 
 Свежий JCR (`artifactory-jcr:latest`) не запускался. Роутер всё время ждал сервис `jfbus` (`Missing required services: [jfbus]`), а UI отвечал 503. Я вычитал, что в новых версиях JFrog этот сервис включён по умолчанию, но в одном docker-контейнере он не стартует. Добавил `docker-compose.override.yml`, где выключил его через `JF_JFBUS_ENABLED=false`, и после перезапуска всё поднялось.
+
 <img width="453" height="173" alt="image" src="https://github.com/user-attachments/assets/d38f498e-e4ae-47fc-b677-916d38796637" />
 
 
